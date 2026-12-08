@@ -1,3 +1,6 @@
+// eslint-disable-next-line mocha/no-exports -- Treat this no-import spec as an ES module.
+export {}
+
 const customFlag = 'cypressTestChainFlag'
 
 chai.use(({ Assertion }, utils) => {
@@ -28,6 +31,7 @@ chai.use(({ Assertion }, utils) => {
 })
 
 describe('custom Chai flags in string assertions', () => {
+  // https://github.com/cypress-io/cypress/issues/25615
   it('carries a custom Chai flag to a later string assertion', () => {
     cy.visit('/fixtures/jquery.html')
 
@@ -36,6 +40,7 @@ describe('custom Chai flags in string assertions', () => {
     .and('haveCypressTestFlag', 'first')
   })
 
+  // https://github.com/cypress-io/cypress/issues/25615
   it('uses the most recent custom flag written in the chain', () => {
     cy.wrap('subject')
     .should('be.a', 'string')
