@@ -4,7 +4,7 @@ export {}
 const customFlag = 'cypressTestChainFlag'
 
 chai.use(({ Assertion }, utils) => {
-  const checkFlag = (assertion: Chai.Assertion, expected: string) => {
+  const checkFlag = (assertion: Chai.AssertionStatic, expected: string) => {
     const actual = utils.flag(assertion, customFlag)
 
     assertion.assert(
