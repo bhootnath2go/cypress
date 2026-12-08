@@ -1,11 +1,41 @@
 import _ from 'lodash'
 import Promise from 'bluebird'
 
+import type { $Command } from '../../cypress/command'
+
 import $dom from '../../dom'
 import $errUtils from '../../cypress/error_utils'
 
 const reExistence = /exist/
 const reHaveLength = /length/
+
+// Chai and Cypress use these flags for the current assertion's subject,
+// modifiers and diagnostics. Only plugin flags are shared between commands.
+const builtinAssertionFlags = new Set([
+  'all', 'any', 'contains', 'deep', 'deltaBehavior', 'deltaMsgObj', 'doLength',
+  'eql', 'finalDeltaValue', 'includes', 'initialDeltaValue', 'itself', 'lockSsfi',
+  'message', 'negate', 'nested', 'object', 'ordered', 'own', 'realDelta', 'ssfi',
+])
+
+const previousStringAssertion = (command: $Command): $Command | undefined => {
+  const chainerId = command.get('chainerId')
+
+  for (let previous: $Command | undefined = command.get('prev'); previous; previous = previous.get('prev')) {
+    if (previous.is('utility')) {
+      continue
+    }
+
+    if (!previous.is('assertion') || previous.get('chainerId') !== chainerId) {
+      return
+    }
+
+    if (!_.isFunction(previous.get('args')[0])) {
+      return previous
+    }
+  }
+
+  return
+}
 
 const onBeforeLog = (log, command, commandLogId) => {
   log.set('commandLogId', commandLogId)
@@ -31,6 +61,9 @@ const onBeforeLog = (log, command, commandLogId) => {
 }
 
 export default function (Commands, Cypress, cy, state) {
+  // https://github.com/cypress-io/cypress/issues/25615
+  const customFlagsByAssertion = new WeakMap<$Command, Record<string, unknown>>()
+
   const shouldFnWithCallback = function (subject, fn) {
     state('current')?.set('followedByShouldCallback', true)
 
@@ -102,6 +135,20 @@ export default function (Commands, Cypress, cy, state) {
     }
 
     let exp = cy.expect(subject).to
+    const assertionCommand: $Command | undefined = command.is('assertion') ? command : command.get('currentAssertionCommand')
+
+    if (assertionCommand) {
+      // The same command can run again as part of a retry.
+      customFlagsByAssertion.delete(assertionCommand)
+
+      const previous = previousStringAssertion(assertionCommand)
+      const flags = previous && customFlagsByAssertion.get(previous)
+
+      if (flags) {
+        Object.assign(exp.__flags, flags)
+      }
+    }
+
     const originalChainers = chainers
 
     const throwAndLogErr = (err) => {
@@ -202,6 +249,20 @@ export default function (Commands, Cypress, cy, state) {
     }
 
     return Promise.try(applyChainers).then(() => {
+      if (assertionCommand && exp.__flags) {
+        const flags: Record<string, unknown> = Object.create(null)
+
+        for (const key of Object.keys(exp.__flags)) {
+          if (!builtinAssertionFlags.has(key)) {
+            flags[key] = exp.__flags[key]
+          }
+        }
+
+        if (Object.keys(flags).length) {
+          customFlagsByAssertion.set(assertionCommand, flags)
+        }
+      }
+
       // if the _obj has been mutated then we
       // are chaining assertion properties and
       // should return this new subject
